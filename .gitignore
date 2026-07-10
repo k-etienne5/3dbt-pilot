@@ -216,3 +216,17 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# 3DBT project-specific
+# Source data files are never committed (rabbi.mdb lives in the parent
+# 03_Digital folder and is not part of this repo at all; anything dropped
+# into data/raw/ locally, e.g. Sefaria pulls, stays untracked too).
+*.mdb
+*.db
+*.sqlite
+*.sqlite3
+data/raw/*
+!data/raw/.gitkeep
+
+# macOS
+.DS_Store

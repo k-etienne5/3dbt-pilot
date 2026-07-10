@@ -1,0 +1,231 @@
+// =====================================================================
+// 3DBT — Talmudic Text Database — DBML (dbdiagram.io)
+// Paste this whole file into https://dbdiagram.io
+// Updated: 2026-07-10
+// =====================================================================
+
+Table digital_text {
+  id                  integer [pk, increment]
+  name                text [not null, note: 'e.g. "Vilna Edition"']
+  witness_type        text [note: 'print edition / manuscript / genizah fragment']
+  source              text
+  digitization_date   text
+  notes               text
+}
+
+Table seder {
+  id        integer [pk, increment]
+  name      text [not null, unique, note: 'e.g. "Nezikin"']
+  sequence  integer
+}
+
+Table masechet {
+  id                integer [pk, increment]
+  digital_text_id   integer [not null, ref: > digital_text.id]
+  seder_id          integer [not null, ref: > seder.id]
+  name              text [not null, note: 'e.g. "Bava Kamma"']
+  sequence          integer
+indexes {
+    (digital_text_id, seder_id, name) [unique]
+  }
+}
+
+Table daf {
+  id            integer [pk, increment]
+  masechet_id   integer [not null, ref: > masechet.id]
+  daf_number    integer [not null]
+  amud          text [not null, note: "'a' or 'b'"]
+  image_url     text [note: 'link/path to the Vilna Shas page scan for this amud']
+indexes {
+    (masechet_id, daf_number, amud) [unique]
+  }
+}
+
+// Ontology of the redactional/typographic layers of the Vilna Bavli page.
+// Flat, page-independent lookup — which page a given occurrence sits on is
+// recorded on `memra` (daf_start_id/daf_end_id), not here.
+Table textual_stratum {
+  id             integer [pk, increment]
+  name_he        text [not null, unique, note: 'e.g. "משנה", "גמרא", "רש״י", "תוספות"']
+  name_en        text [not null, note: 'e.g. "Mishnah", "Gemara/Stam", "Rashi", "Tosafot"']
+  stratum_order  integer [note: 'canonical display order, e.g. Mishnah=1, Gemara=2, Rashi=3, Tosafot=4']
+  description    text
+}
+
+Table discourse_type {
+  id      integer [pk, increment]
+  name_he text [not null, unique, note: 'e.g. "הלכה"']
+  name_en text [not null, note: 'e.g. "Halakha", "Aggada"']
+}
+
+// Ontology deliberately left partially unstructured (2026-07-10) — complex,
+// being built during the Sotah tagging pass. `parent_id` allows a hierarchy
+// to be introduced later without a schema change; leave NULL until needed.
+Table legal_domain {
+  id          integer [pk, increment]
+  name_he     text [not null, unique]
+  name_en     text
+  parent_id   integer [ref: > legal_domain.id, note: 'optional parent category for a hierarchical ontology; NULL = flat/top-level entry']
+  description text
+}
+
+Table sugya {
+  id                    integer [pk, increment]
+  masechet_id           integer [not null, ref: > masechet.id]
+  title                 text
+  discourse_type_id     integer [ref: > discourse_type.id]
+  datation              text
+  datation_is_certain   boolean [default: false]
+}
+
+// many-to-many: Sugya <-> Legal Domain (a sugya can touch more than one domain)
+Table sugya_legal_domain {
+  sugya_id         integer [not null, ref: > sugya.id]
+  legal_domain_id  integer [not null, ref: > legal_domain.id]
+indexes {
+    (sugya_id, legal_domain_id) [pk]
+  }
+}
+
+// self-referencing many-to-many: Sugya <-> Sugya
+Table sugya_parallel {
+  sugya_id            integer [not null, ref: > sugya.id]
+  parallel_sugya_id   integer [not null, ref: > sugya.id]
+  relation_note       text
+indexes {
+    (sugya_id, parallel_sugya_id) [pk]
+  }
+}
+
+// Populated from rabbi.mdb (Otzar HaShemot project). chronological_attribution
+// anchors a generation to its defining sages (relative dating, as used in the
+// source register) rather than an absolute date, since absolute dates are
+// frequently disputed/unknown in this literature.
+//
+// BILINGUAL DESIGN: all controlled vocabularies (title, sage type, place,
+// generation track, textual stratum, language, function of speech) are
+// normalized into small Hebrew/English lookup tables instead of duplicating
+// a translation on every row. Free-text/proper-noun fields on `sage` instead
+// get a paired `_en` column; most are left NULL pending a scholarly
+// translation/transliteration pass (bulk-translating thousands of individual
+// names risks inaccuracy). generation_code_en (mechanical Hebrew-letter ->
+// Latin-letter rendering) and chronological_attribution_en (~20
+// well-documented values) are pre-populated.
+Table title {
+  id      integer [pk, increment]
+  name_he text [not null, unique, note: 'e.g. "רבי"']
+  name_en text [not null, note: 'e.g. "Rabbi"']
+}
+
+Table sage_type {
+  id      integer [pk, increment]
+  name_he text [not null, unique, note: 'e.g. "תנא"']
+  name_en text [not null, note: 'e.g. "Tanna"']
+}
+
+Table generation_track {
+  id      integer [pk, increment]
+  name_he text [not null, unique, note: 'e.g. "אמוראים בבל"']
+  name_en text [not null, note: 'e.g. "Amoraim (Babylonia)"']
+}
+
+// Merged place registry (2026-07-10): formerly split between `location`
+// (coarse region on `sage`) and `place` (fine-grained gazetteer on `memra`).
+// One entity, one table — `region` lets a specific place point to its
+// coarser containing region (e.g. Pumbedita -> region "Babylonia") without
+// needing a separate hierarchy table, reproducing what `location` did as an
+// attribute instead of a duplicate registry.
+Table place {
+  id                      integer [pk, increment]
+  name_he                 text [not null, unique]
+  name_en                 text [note: 'transliteration; not yet populated']
+  region                  text [note: 'coarser place this belongs to, e.g. Babylonia, Land of Israel']
+  modern_identification   text
+}
+
+Table sage {
+  id                            integer [pk, note: 'preserved from source register for traceability']
+  title_id                      integer [ref: > title.id]
+  first_name                    text
+  first_name_en                 text [note: 'transliteration; not yet populated']
+  sort_name                     text
+  sort_name_en                  text [note: 'transliteration; not yet populated']
+  full_name                     text [note: 'search field with name-variant spellings']
+  full_name_en                  text [note: 'transliteration; not yet populated']
+  type_id                       integer [not null, ref: > sage_type.id]
+  generation_code               text [note: 'raw generation label, e.g. "4-5", "1א"']
+  generation_code_en            text [note: 'mechanical rendering, e.g. "1a"']
+  generation_track_id           integer [ref: > generation_track.id]
+  chronological_attribution     text [note: 'generation anchored to its defining sages (Hebrew); NULL if not resolvable']
+  chronological_attribution_en  text [note: 'English form of the same']
+  place_id                      integer [ref: > place.id, note: 'formerly location_id']
+  city                          text
+  city_en                       text [note: 'transliteration; not yet populated']
+  city_sub                      text
+  city_sub_en                   text [note: 'transliteration; not yet populated']
+  attribution_notes             text
+  attribution_notes_en          text [note: 'translation; not yet populated']
+  goto_sage_id                  integer [ref: > sage.id, note: 'canonical entry, if this row is a duplicate/variant']
+}
+
+// Controlled vocabularies for memra classification. Ontologies still being
+// defined (as of 2026-07-09) — tables are seeded incrementally as the
+// classification scheme is worked out, per the project's "dynamic tables
+// grow organically" population rule.
+Table language {
+  id        integer [pk, increment]
+  code      text [unique, note: 'e.g. "BH", "MH", "WA", "EA"']
+  name_he   text
+  name_en   text [not null, note: 'e.g. "Biblical Hebrew", "Mishnaic Hebrew", "Western Aramaic", "Eastern Aramaic"']
+  notes     text
+}
+
+Table function_of_speech {
+  id           integer [pk, increment]
+  name_he      text
+  name_en      text [not null]
+  description  text
+}
+
+Table memra {
+  id                     integer [pk, increment]
+  sugya_id               integer [not null, ref: > sugya.id]
+  textual_stratum_id     integer [not null, ref: > textual_stratum.id]
+  sage_id                integer [ref: > sage.id, note: 'Sage Attribution']
+  language_id            integer [ref: > language.id]
+  function_of_speech_id  integer [ref: > function_of_speech.id]
+  datation                text [note: "Memra's Datation"]
+  is_baraita              boolean [default: false, note: 'true if this memra quotes/introduces a baraita; the source text is by definition lost, so no separate citation record is kept']
+  text_content             text
+  daf_start_id             integer [ref: > daf.id, note: 'page where the memra begins']
+  column_position           text
+  line_start                integer
+  daf_end_id                integer [ref: > daf.id, note: 'page where the memra ends, if it crosses a page boundary; else same as daf_start_id']
+  line_end                  integer
+}
+
+// many-to-many: Memra <-> Place
+Table memra_place {
+  memra_id  integer [not null, ref: > memra.id]
+  place_id  integer [not null, ref: > place.id]
+indexes {
+    (memra_id, place_id) [pk]
+  }
+}
+
+Table quotation {
+  id                integer [pk, increment]
+  memra_id          integer [not null, ref: > memra.id]
+  source_reference  text [note: 'e.g. biblical verse, Mishnah citation']
+  quoted_text       text
+}
+
+// self-referencing many-to-many: Memra <-> Memra
+Table memra_parallel {
+  memra_id            integer [not null, ref: > memra.id]
+  parallel_memra_id   integer [not null, ref: > memra.id]
+  relation_note       text
+indexes {
+    (memra_id, parallel_memra_id) [pk]
+  }
+}

@@ -1,0 +1,7 @@
+# Core
+flask
+requests
+pandas
+
+# rabbi.mdb (Access) parsing
+access_parser
